@@ -1,0 +1,23 @@
+id = "io.gizlet.runtime-nds"
+name = "Nintendo DS Runtime (melonDS)"
+version = "0.1.0"
+kind = "runtime"
+description = "Shared RetroArch 1.22.2 + melonDS Nintendo DS runtime with ARM64 JIT, dual-screen layout switching, and right-stick stylus simulation for Gizlet OS."
+color = "#2D5A7B"
+license = "GPL-3.0-or-later"
+runtime = 1
+
+[names]
+zh-CN = "Nintendo DS 运行时 (melonDS)"
+
+[descriptions]
+zh-CN = "基于 RetroArch 1.22.2 与 melonDS 的质子 OS 共享 Nintendo DS 运行时，支持 ARM64 JIT、双屏一键切换与右摇杆触控笔模拟。"
+
+[links]
+website = "https://melonds.kuribo64.net"
+
+[[packages]]
+target = "aarch64-unknown-linux-gnu"
+tier = "lite"
+entry = "bin/launch"
+rootfs = "runtime.sqfs"
