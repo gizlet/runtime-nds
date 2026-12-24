@@ -1,0 +1,73 @@
+load("@gizlet_os//devops/bazel/debian:defs.bzl", "debian_rootfs")
+load(":defs.bzl", "dlopen_probe_build", "melonds_build", "nds_launcher", "nds_runtime", "retroarch_build")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "bookworm_packages.lock.json",
+    "build_packages.lock.json",
+    "runtime_packages.lock.json",
+    "sources.lock.json",
+    "test_packages.lock.json",
+])
+
+debian_rootfs(
+    name = "build-root",
+    bootstrap_busybox = "@bookworm//:bootstrap/bin/busybox",
+    debs = "@bookworm//:debs",
+    tags = ["manual"],
+)
+
+retroarch_build(
+    name = "retroarch",
+    build_debs = "@forky_build//:debs",
+    out = "retroarch-aarch64.tar.gz",
+    root = ":build-root",
+    source_files = "@retroarch_source//:files",
+)
+
+melonds_build(
+    name = "melonds",
+    build_debs = "@forky_build//:debs",
+    melonds_src = "@melonds_src//file",
+    out = "melonds-aarch64.tar.gz",
+    root = ":build-root",
+)
+
+nds_launcher(
+    name = "launcher",
+    srcs = [
+        "//src:cli.c",
+        "//src:cli.h",
+        "//src:container.c",
+        "//src:container.h",
+        "//src:input_cfg.c",
+        "//src:input_cfg.h",
+        "//src:main.c",
+    ],
+    build_debs = "@forky_build//:debs",
+    out = "launch",
+    root = ":build-root",
+)
+
+dlopen_probe_build(
+    name = "dlopen_probe",
+    src = "//tests:dlopen_probe.c",
+    build_debs = "@forky_build//:debs",
+    out = "dlopen-probe",
+    root = ":build-root",
+)
+
+nds_runtime(
+    name = "runtime",
+    defaults_cfg = "//config:defaults.cfg",
+    gizlet_cfg = "//config:gizlet.cfg",
+    launcher = ":launcher",
+    license_file = "//:LICENSE",
+    melonds = ":melonds",
+    melonds_opt = "//config:melonDS.opt",
+    out = "runtime.sqfs",
+    retroarch = ":retroarch",
+    root = ":build-root",
+    runtime_debs = "@forky_runtime//:debs",
+)

@@ -1,0 +1,29 @@
+load("//runtime:defs.bzl", "nds_vm_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "dlopen_probe.c",
+])
+
+nds_vm_test(
+    name = "smoke_test",
+    src = "smoke.sh",
+    cpus = 4,
+    data = [
+        "make_nds_rom.py",
+        "//runtime:dlopen_probe",
+        "//runtime:launcher",
+        "//runtime:runtime",
+        "@forky_test//:debs",
+        "@forky_test//:standalone_debs",
+    ],
+    guest_args = [
+        "$(rootpath //runtime:runtime)",
+        "$(rootpath //runtime:launcher)",
+        "$(rootpath //runtime:dlopen_probe)",
+        "$(rootpath make_nds_rom.py)",
+    ],
+    mem = 4096,
+    root = "//runtime:build-root",
+)
