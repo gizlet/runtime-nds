@@ -147,7 +147,7 @@ static void seed_file_if_missing(const char *src, const char *dst, mode_t mode,
                                  bool nofollow_src, off_t max_bytes) {
     if (path_exists_lstat(dst)) return;
 
-    int flags = O_RDONLY | O_CLOEXEC | (nofollow_src ? O_NOFOLLOW : 0);
+    int flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK | (nofollow_src ? O_NOFOLLOW : 0);
     int in = open(src, flags);
     if (in < 0) return;
 

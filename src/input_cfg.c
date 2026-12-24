@@ -578,17 +578,44 @@ int write_retroarch_input_cfg(const char *sh_text, const char *out_dir,
      * Reserve L2 (keyboard default: Z) for opening RetroArch's pause menu
      * directly without a modifier hotkey, while R2 (keyboard default: C) goes
      * straight to melonDS to toggle screen swap. Keep Fn (guide) unbound for
-     * Gizlet OS and leave save/load/fast-forward hotkeys unbound so bare DS
-     * shoulder buttons and R2 screen-swap never collide.
+     * Gizlet OS and explicitly disable RetroArch's built-in single-key hotkeys
+     * (e.g. 'p' pause, 'e' slowmotion, 'r' rewind, 'f' fullscreen, 'o' movie
+     * record, 'i' netplay, 'k' frame advance, 'space' fast-forward, 'escape'
+     * exit) so player keyboard bindings never trigger unintended hotkeys.
      */
     char key_l2[32];
     first_key(kv_get(&store, "GIZLET_KEYBOARD_L2"), key_l2);
     fprintf(lf, "input_player1_l2 = \"nul\"\n");
-    fprintf(lf, "input_enable_hotkey = \"nul\"\n");
     fprintf(lf, "input_menu_toggle = \"%s\"\n", key_l2);
-    fprintf(lf, "input_load_state = \"nul\"\n");
-    fprintf(lf, "input_save_state = \"nul\"\n");
-    fprintf(lf, "input_toggle_fast_forward = \"nul\"\n");
+
+    static const char *const DISABLED_HOTKEYS[] = {
+        "input_enable_hotkey",
+        "input_pause_toggle",
+        "input_reset",
+        "input_exit_emulator",
+        "input_load_state",
+        "input_save_state",
+        "input_toggle_fast_forward",
+        "input_hold_fast_forward",
+        "input_toggle_slowmotion",
+        "input_hold_slowmotion",
+        "input_rewind",
+        "input_frame_advance",
+        "input_toggle_fullscreen",
+        "input_screenshot",
+        "input_mute_toggle",
+        "input_movie_record_toggle",
+        "input_netplay_game_watch",
+        "input_shader_next",
+        "input_shader_prev",
+        "input_cheat_toggle",
+        "input_fps_toggle",
+        "input_grab_mouse_toggle",
+        "input_game_focus_toggle",
+    };
+    for (size_t i = 0; i < sizeof(DISABLED_HOTKEYS) / sizeof(DISABLED_HOTKEYS[0]); i++) {
+        fprintf(lf, "%s = \"nul\"\n", DISABLED_HOTKEYS[i]);
+    }
 
     if (ferror(lf) || fclose(lf) != 0) {
         snprintf(err, err_cap, "input-config: failed writing %s", launch_path);

@@ -176,13 +176,29 @@ static void test_input_cfg(void) {
     assert_line(l1, "input_analog_deadzone = \"0.18\"");
     assert_line(l1, "input_player1_a = \"space\"");
     assert_line(l1, "input_player1_b = \"backspace\"");
+    assert_line(l1, "input_player1_start = \"p\"");
+    assert_line(l1, "input_player1_select = \"o\"");
+    assert_line(l1, "input_player1_r = \"e\"");
+    assert_line(l1, "input_player1_r_y_minus = \"r\"");
+    assert_line(l1, "input_player1_r_y_plus = \"f\"");
     assert_line(l1, "input_player1_l2 = \"nul\"");
     assert_line(l1, "input_player1_r2 = \"c\"");
     assert_line(l1, "input_enable_hotkey = \"nul\"");
     assert_line(l1, "input_menu_toggle = \"z\"");
+    assert_line(l1, "input_pause_toggle = \"nul\"");
+    assert_line(l1, "input_reset = \"nul\"");
+    assert_line(l1, "input_exit_emulator = \"nul\"");
     assert_line(l1, "input_load_state = \"nul\"");
     assert_line(l1, "input_save_state = \"nul\"");
     assert_line(l1, "input_toggle_fast_forward = \"nul\"");
+    assert_line(l1, "input_hold_fast_forward = \"nul\"");
+    assert_line(l1, "input_toggle_slowmotion = \"nul\"");
+    assert_line(l1, "input_hold_slowmotion = \"nul\"");
+    assert_line(l1, "input_rewind = \"nul\"");
+    assert_line(l1, "input_frame_advance = \"nul\"");
+    assert_line(l1, "input_toggle_fullscreen = \"nul\"");
+    assert_line(l1, "input_movie_record_toggle = \"nul\"");
+    assert_line(l1, "input_netplay_game_watch = \"nul\"");
 
     /* Gamepad: R2 = swap screen (btn 7), L2 = pause menu (btn 6), R3 = stylus click (btn 12), Fn (10) never bound. */
     assert_line(a1, "input_b_btn = \"0\"");

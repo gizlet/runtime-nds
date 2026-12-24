@@ -418,6 +418,7 @@ cp "$roms/test.nds" "$bios_content/roms/test.nds"
 printf 'from-content-bios9' > "$bios_content/bios/bios9.bin"
 printf 'from-content-bios7' > "$bios_content/bios/bios7.bin"
 ln -s /etc/passwd "$bios_content/bios/firmware.bin"
+mkfifo "$bios_content/bios/dsi_bios7.bin"
 printf 'existing-user-bios7' > "$bios_save/system/bios7.bin"
 chmod -R a-w "$bios_content"
 
@@ -433,6 +434,7 @@ GIZLET_RUNTIME_1="$rt1" \
 [ "$(cat "$bios_save/system/bios9.bin")" = "from-content-bios9" ] || fail "regular file in /run/content/bios/bios9.bin was not copied"
 [ "$(cat "$bios_save/system/bios7.bin")" = "existing-user-bios7" ] || fail "existing /save/system/bios7.bin was overwritten"
 [ ! -e "$bios_save/system/firmware.bin" ] || fail "symlink in /run/content/bios/firmware.bin was copied"
+[ ! -e "$bios_save/system/dsi_bios7.bin" ] || fail "FIFO in /run/content/bios/dsi_bios7.bin was copied"
 
 step "Verify root-launch credential & capability drop inside container"
 cred_save=$work/cred_save
