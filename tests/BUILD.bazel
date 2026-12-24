@@ -3,6 +3,7 @@ load("//runtime:defs.bzl", "nds_vm_test")
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
+    "alsa_probe_plugin.c",
     "dlopen_probe.c",
 ])
 
@@ -12,7 +13,8 @@ nds_vm_test(
     cpus = 4,
     data = [
         "make_nds_rom.py",
-        "//runtime:dlopen_probe",
+        "//runtime:dlopen-probe",
+        "//runtime:libasound_module_pcm_gizlet_probe.so",
         "//runtime:launcher",
         "//runtime:runtime",
         "@forky_test//:debs",
@@ -21,7 +23,8 @@ nds_vm_test(
     guest_args = [
         "$(rootpath //runtime:runtime)",
         "$(rootpath //runtime:launcher)",
-        "$(rootpath //runtime:dlopen_probe)",
+        "$(rootpath //runtime:dlopen-probe)",
+        "$(rootpath //runtime:libasound_module_pcm_gizlet_probe.so)",
         "$(rootpath make_nds_rom.py)",
     ],
     mem = 4096,

@@ -14,14 +14,23 @@ set -eu
 sqfs=$1
 launch_bin=$2
 dlopen_probe=$3
-make_nds_rom=$4
+alsa_probe_plugin=$4
+make_nds_rom=$5
 
 work=$(mktemp -d "${TEST_TMPDIR:-/tmp}/nds-smoke.XXXXXX")
 noatime_mnt=""
 created_pw_dir=0
+created_asound_conf=0
+created_run_cfg_dir=0
 cleanup() {
     if [ "$created_pw_dir" -eq 1 ]; then
         rm -rf /run/pipewire 2>/dev/null || true
+    fi
+    if [ "$created_asound_conf" -eq 1 ]; then
+        rm -f /etc/asound.conf 2>/dev/null || true
+    fi
+    if [ "$created_run_cfg_dir" -eq 1 ]; then
+        rm -rf /run/nds-host-cfg-test 2>/dev/null || true
     fi
     if [ -n "$noatime_mnt" ]; then
         umount "$noatime_mnt" 2>/dev/null || true
@@ -313,8 +322,18 @@ grep -Fq 'Appending config: "/run/retroarch/launch.cfg"' "$save/logs/retroarch.l
 ! grep -Fq 'Failed to append config' "$save/logs/retroarch.log" || fail "Failed to append config in E2E log"
 [ "$(find "$content" -type f | wc -l)" -eq 2 ] || fail "content dir was mutated!"
 
-# Verify user edits in melonDS.opt are preserved on subsequent launches (and test .zip + --core melonds).
+# Verify user edits in melonDS.opt are preserved on subsequent launches, test
+# .zip + --core melonds, and verify host configs under /run/... are staged.
 sed -i 's/melonds_screen_layout = "Top\/Bottom"/melonds_screen_layout = "Hybrid Top"/' "$opt_file"
+extra_cfg_arg="/save/headless.cfg"
+host_run_cfg=""
+if mkdir -p /run/nds-host-cfg-test 2>/dev/null; then
+    created_run_cfg_dir=1
+    host_run_cfg=/run/nds-host-cfg-test/host_extra.cfg
+    printf 'video_smooth = "false"\n' > "$host_run_cfg"
+    chmod 0644 "$host_run_cfg"
+    extra_cfg_arg="/save/headless.cfg|$host_run_cfg"
+fi
 PATH="$mock_bin:$PATH" \
     GIZLET_RUNTIME_1="$rt1" \
     GIZLET_RUNNER_ROOT="$rootfs" \
@@ -323,7 +342,7 @@ PATH="$mock_bin:$PATH" \
         --dir="$content" \
         --entry="roms/test.zip" \
         --save="$save" \
-        -- --core melonds --max-frames=60 --verbose --appendconfig /save/headless.cfg \
+        -- --core melonds --max-frames=60 --verbose --appendconfig "$extra_cfg_arg" \
         > "$work/e2e-zip.log" 2>&1 || {
     cat "$work/e2e-zip.log" >&2
     [ -f "$save/logs/retroarch.log" ] && cat "$save/logs/retroarch.log" >&2
@@ -334,6 +353,15 @@ grep -Fxq 'melonds_screen_layout = "Hybrid Top"' "$opt_file" || {
     fail "relaunch overwrote user edits in melonDS.opt"
 }
 grep -q 'Content ran for' "$save/logs/retroarch.log" || fail "ZIP E2E did not complete frames"
+if [ -n "$host_run_cfg" ]; then
+    grep -Fq 'Appending config: "/run/retroarch/extra_0.cfg"' "$save/logs/retroarch.log" || {
+        cat "$save/logs/retroarch.log" >&2
+        fail "host /run/... config was not staged into /run/retroarch/extra_0.cfg"
+    }
+    ! grep -Fq 'Failed to append config' "$save/logs/retroarch.log" || fail "Failed to append staged /run config"
+    rm -rf /run/nds-host-cfg-test
+    created_run_cfg_dir=0
+fi
 
 step "Verify SIGTERM forwarding and child cleanup in bin/launch"
 probe_root=$work/probe_root
@@ -342,6 +370,7 @@ mkdir -p "$probe_root/bin" "$probe_root/usr/bin"
 cp -L /bin/busybox "$probe_root/bin/busybox"
 chmod 0755 "$probe_root/bin/busybox"
 ln -sf busybox "$probe_root/bin/sh"
+ln -sf busybox "$probe_root/bin/cat"
 ln -sf busybox "$probe_root/bin/sleep"
 ln -sf busybox "$probe_root/bin/touch"
 cat > "$probe_root/usr/bin/retroarch" <<'EOF'
@@ -404,6 +433,96 @@ GIZLET_RUNTIME_1="$rt1" \
 [ "$(cat "$bios_save/system/bios9.bin")" = "from-content-bios9" ] || fail "regular file in /run/content/bios/bios9.bin was not copied"
 [ "$(cat "$bios_save/system/bios7.bin")" = "existing-user-bios7" ] || fail "existing /save/system/bios7.bin was overwritten"
 [ ! -e "$bios_save/system/firmware.bin" ] || fail "symlink in /run/content/bios/firmware.bin was copied"
+
+step "Verify root-launch credential & capability drop inside container"
+cred_save=$work/cred_save
+mkdir -p "$cred_save"
+cat > "$probe_root/usr/bin/retroarch" <<'EOF'
+#!/bin/sh
+set -eu
+cat /proc/self/status > /save/cred_probe.txt
+EOF
+chmod 0755 "$probe_root/usr/bin/retroarch"
+GIZLET_RUNTIME_1="$rt1" \
+    GIZLET_RUNNER_ROOT="$probe_root" \
+    "$launch_bin" run --dir="$content" --entry="roms/test.nds" --save="$cred_save"
+
+python3 - "$cred_save/cred_probe.txt" <<'PY'
+import os, pathlib, sys
+
+status = {}
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    if ":" in line:
+        k, v = line.split(":", 1)
+        status[k.strip()] = v.strip()
+
+assert status.get("NoNewPrivs") == "1", f"expected NoNewPrivs=1, got {status.get('NoNewPrivs')}"
+for cap_key in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+    assert status.get(cap_key) == "0000000000000000", f"{cap_key}={status.get(cap_key)}"
+
+uid_map = pathlib.Path("/proc/self/uid_map").read_text(encoding="utf-8").split()
+in_initial_userns = (os.geteuid() == 0 and uid_map == ["0", "0", "4294967295"])
+if in_initial_userns:
+    uids = status.get("Uid", "").split()
+    gids = status.get("Gid", "").split()
+    assert uids and all(u != "0" for u in uids), f"root launch retained UID 0: {uids}"
+    assert gids and all(g != "0" for g in gids), f"root launch retained GID 0: {gids}"
+    assert status.get("Groups", "") == "", f"root launch retained supplementary groups: {status.get('Groups')!r}"
+    print(f"root-launch privilege drop ok: Uid={uids[0]} Gid={gids[0]} NoNewPrivs=1 CapEff=0 CapBnd=0")
+else:
+    print("userns-launch capability drop ok: NoNewPrivs=1 CapEff=0 CapBnd=0")
+PY
+
+step "Verify ALSA_PLUGIN_DIR and real external ALSA PCM plugin open from Runtime 1"
+mkdir -p "$rt1/lib/alsa-lib"
+install -m 0644 "$alsa_probe_plugin" "$rt1/lib/alsa-lib/libasound_module_pcm_gizlet_probe.so"
+install -m 0755 "$dlopen_probe" "$probe_root/usr/bin/dlopen-probe"
+cat > "$probe_root/usr/bin/retroarch" <<'EOF'
+#!/bin/sh
+set -eu
+printf 'ALSA_PLUGIN_DIR=%s\n' "${ALSA_PLUGIN_DIR:-}" > /save/alsa_env.txt
+/usr/bin/dlopen-probe --alsa-open gizlet_probe > /save/alsa_open.txt
+EOF
+chmod 0755 "$probe_root/usr/bin/retroarch"
+
+alsa_save=$work/alsa_save
+mkdir -p "$alsa_save"
+if [ ! -e /etc/asound.conf ] && ( : > /etc/asound.conf ) 2>/dev/null; then
+    created_asound_conf=1
+    cat > /etc/asound.conf <<'EOF'
+pcm.gizlet_probe {
+    type gizlet_probe
+}
+EOF
+    chmod 0644 /etc/asound.conf
+    GIZLET_RUNTIME_1="$rt1" \
+        GIZLET_RUNNER_ROOT="$probe_root" \
+        "$launch_bin" run --dir="$content" --entry="roms/test.nds" --save="$alsa_save"
+    grep -Fxq 'ALSA_PLUGIN_DIR=/data/device/runtime/1/lib/alsa-lib' "$alsa_save/alsa_env.txt" || fail "missing ALSA_PLUGIN_DIR"
+    grep -Fxq 'alsa_pcm_open_ok=gizlet_probe' "$alsa_save/alsa_open.txt" || {
+        cat "$alsa_save/alsa_open.txt" >&2
+        fail "snd_pcm_open(gizlet_probe) did not succeed"
+    }
+    grep -Fxq 'opened=gizlet_probe' "$alsa_save/alsa_plugin_opened.txt" || {
+        fail "external ALSA plugin in Runtime 1 was not loaded"
+    }
+    rm -f /etc/asound.conf
+    created_asound_conf=0
+else
+    # Fallback when /etc/asound.conf cannot be created on host: inject pcm into Runtime 1 alsa.conf fixture.
+    cat >> "$rt1/share/alsa/alsa.conf" <<'EOF'
+pcm.gizlet_probe {
+    type gizlet_probe
+}
+EOF
+    GIZLET_RUNTIME_1="$rt1" \
+        GIZLET_RUNNER_ROOT="$probe_root" \
+        "$launch_bin" run --dir="$content" --entry="roms/test.nds" --save="$alsa_save"
+    grep -Fxq 'ALSA_PLUGIN_DIR=/data/device/runtime/1/lib/alsa-lib' "$alsa_save/alsa_env.txt" || fail "missing ALSA_PLUGIN_DIR"
+    grep -Fxq 'alsa_pcm_open_ok=gizlet_probe' "$alsa_save/alsa_open.txt" || fail "snd_pcm_open(gizlet_probe) did not succeed"
+    grep -Fxq 'opened=gizlet_probe' "$alsa_save/alsa_plugin_opened.txt" || fail "external ALSA plugin in Runtime 1 was not loaded"
+fi
+echo "ALSA external plugin open ok (ALSA_PLUGIN_DIR=/data/device/runtime/1/lib/alsa-lib)"
 
 step "Verify PipeWire environment variables and optional /run/pipewire ro bind mount"
 cat > "$probe_root/usr/bin/retroarch" <<'EOF'

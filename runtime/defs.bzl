@@ -121,10 +121,12 @@ nds_launcher = rule(
 
 def _dlopen_probe_build_impl(ctx):
     out = ctx.outputs.out
+    plugin_out = ctx.outputs.plugin_out
     inputs = {
         ctx.file._script: "build_dlopen_probe.sh",
         ctx.file._sysroot: "build_sysroot.sh",
         ctx.file.src: "dlopen_probe.c",
+        ctx.file.plugin_src: "alsa_probe_plugin.c",
     }
     for deb in ctx.files.build_debs:
         inputs[deb] = "debs/" + deb.basename
@@ -132,15 +134,20 @@ def _dlopen_probe_build_impl(ctx):
         ctx,
         root_disk = ctx.file.root,
         inputs = inputs,
-        outputs = [out],
-        command = ["/bin/sh", "/in/build_dlopen_probe.sh", _package_path(ctx, out)],
+        outputs = [out, plugin_out],
+        command = [
+            "/bin/sh",
+            "/in/build_dlopen_probe.sh",
+            _package_path(ctx, out),
+            _package_path(ctx, plugin_out),
+        ],
         env = _ENV,
         cpus = 2,
         mem = 2048,
         mnemonic = "DlopenProbeBuild",
-        progress_message = "Compiling ARM64 dlopen probe %{output}",
+        progress_message = "Compiling ARM64 dlopen & ALSA plugin probes",
     )
-    return [DefaultInfo(files = depset([out]), executable = out)]
+    return [DefaultInfo(files = depset([out, plugin_out]), executable = out)]
 
 dlopen_probe_build = rule(
     implementation = _dlopen_probe_build_impl,
@@ -148,7 +155,9 @@ dlopen_probe_build = rule(
     attrs = KRUN_ATTRS | {
         "build_debs": attr.label(mandatory = True, allow_files = [".deb"]),
         "src": attr.label(mandatory = True, allow_single_file = [".c"]),
+        "plugin_src": attr.label(mandatory = True, allow_single_file = [".c"]),
         "out": attr.output(mandatory = True),
+        "plugin_out": attr.output(mandatory = True),
         "root": attr.label(mandatory = True, allow_single_file = True, cfg = "exec"),
         "_script": attr.label(default = ":build_dlopen_probe.sh", allow_single_file = True),
         "_sysroot": attr.label(default = ":build_sysroot.sh", allow_single_file = True),

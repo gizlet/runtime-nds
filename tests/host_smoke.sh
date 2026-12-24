@@ -103,6 +103,7 @@ sudo GIZLET_RUNTIME_1="$rt1" "$pkg/bin/launch" run \
     -- --max-frames=120 --verbose --appendconfig /save/headless.cfg
 grep -q 'Content ran for' "$save_root/logs/retroarch.log" || fail "root self-mount did not run 120 frames"
 [ -f "$save_root/config/melonDS/melonDS.opt" ] || fail "root self-mount did not seed melonDS.opt"
+[ "$(stat -c %u "$save_root/logs/retroarch.log")" != "0" ] || fail "root self-mount retained UID 0 for RetroArch"
 
 # 3. Non-root with GIZLET_RUNNER_ROOT mounted read-only, nodev, nosuid (testing .zip entry).
 if [ "$(id -u)" -ne 0 ]; then

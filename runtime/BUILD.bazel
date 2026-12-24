@@ -55,6 +55,8 @@ dlopen_probe_build(
     src = "//tests:dlopen_probe.c",
     build_debs = "@forky_build//:debs",
     out = "dlopen-probe",
+    plugin_out = "libasound_module_pcm_gizlet_probe.so",
+    plugin_src = "//tests:alsa_probe_plugin.c",
     root = ":build-root",
 )
 

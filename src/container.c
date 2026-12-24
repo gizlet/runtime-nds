@@ -18,6 +18,7 @@ int run_retroarch_container(const RunConfig *cfg) {
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <limits.h>
 #include <linux/capability.h>
 #include <poll.h>
@@ -54,6 +55,8 @@ int run_retroarch_container(const RunConfig *cfg) {
 #define CONTAINER_SAVE_DIR "/save"
 #define CONTAINER_RA_RUN_DIR "/run/retroarch"
 #define CONTAINER_RA_SHARE "/usr/share/gizlet-nds"
+#define UNPRIV_FALLBACK_UID ((uid_t)20001)
+#define UNPRIV_FALLBACK_GID ((gid_t)20001)
 
 typedef struct {
     int sfd;
@@ -541,18 +544,43 @@ static int wait_status_to_code(int status) {
     return 1;
 }
 
-static void drop_child_caps(bool userns_mode) {
-    (void)prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
-    if (!userns_mode) return;
+static void chown_tree_if_root(const char *path, uid_t uid, gid_t gid) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return;
+    if (st.st_uid == 0 || st.st_gid == 0) {
+        (void)lchown(path, st.st_uid == 0 ? uid : st.st_uid,
+                     st.st_gid == 0 ? gid : st.st_gid);
+    }
+    if (!S_ISDIR(st.st_mode)) return;
+    DIR *d = opendir(path);
+    if (!d) return;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        char child[PATH_MAX];
+        if (fmt_path(child, sizeof(child), "%s/%s", path, ent->d_name)) {
+            chown_tree_if_root(child, uid, gid);
+        }
+    }
+    closedir(d);
+}
 
+static int drop_child_privileges(bool drop_to_unpriv_uid, uid_t target_uid, gid_t target_gid) {
     (void)prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
     for (int cap = 0; cap < 64; cap++) {
         (void)prctl(PR_CAPBSET_DROP, cap, 0, 0, 0);
     }
+    if (drop_to_unpriv_uid) {
+        if (setgroups(0, NULL) != 0) return -1;
+        if (setresgid(target_gid, target_gid, target_gid) != 0) return -1;
+        if (setresuid(target_uid, target_uid, target_uid) != 0) return -1;
+    }
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return -1;
     struct __user_cap_header_struct hdr = {.version = _LINUX_CAPABILITY_VERSION_3, .pid = 0};
     struct __user_cap_data_struct data[2];
     memset(data, 0, sizeof(data));
-    (void)syscall(SYS_capset, &hdr, data);
+    if (syscall(SYS_capset, &hdr, data) != 0) return -1;
+    return 0;
 }
 
 static bool find_runner_sqfs(char out[PATH_MAX]) {
@@ -613,13 +641,23 @@ static void remove_session_dir(const char *session_dir) {
 }
 
 static int stage_optional_host_cfg(const char *host_or_container_path,
+                                   const char *staging_root,
                                    const char *staging_ra_dir,
                                    int idx, char out_container_path[PATH_MAX]) {
     if (strncmp(host_or_container_path, "/save/", 6) == 0 ||
-        strncmp(host_or_container_path, "/run/", 5) == 0 ||
-        strncmp(host_or_container_path, "/usr/", 5) == 0) {
+        strncmp(host_or_container_path, "/run/content/", 13) == 0 ||
+        strncmp(host_or_container_path, "/run/retroarch/", 15) == 0) {
         snprintf(out_container_path, PATH_MAX, "%s", host_or_container_path);
         return 0;
+    }
+    if (strncmp(host_or_container_path, "/usr/", 5) == 0) {
+        char container_cand[PATH_MAX];
+        if (fmt_path(container_cand, sizeof(container_cand), "%s%s",
+                     staging_root, host_or_container_path) &&
+            is_reg(container_cand)) {
+            snprintf(out_container_path, PATH_MAX, "%s", host_or_container_path);
+            return 0;
+        }
     }
     if (!is_reg(host_or_container_path)) {
         snprintf(out_container_path, PATH_MAX, "%s", host_or_container_path);
@@ -878,14 +916,14 @@ static int run_pid1_supervisor(const SupervisorCtx *ctx) {
         const char *val = NULL;
         if (strcmp(a, "--config") == 0 && i + 1 < ctx->cfg->pass_count) {
             val = ctx->cfg->pass_args[++i];
-            if (stage_optional_host_cfg(val, staging_ra, staged_idx++, custom_config_buf) != 0) {
+            if (stage_optional_host_cfg(val, ctx->staging_root, staging_ra, staged_idx++, custom_config_buf) != 0) {
                 fprintf(stderr, "launch: failed staging config %s\n", val);
                 return 1;
             }
             custom_config = custom_config_buf;
         } else if (strncmp(a, "--config=", 9) == 0) {
             val = a + 9;
-            if (stage_optional_host_cfg(val, staging_ra, staged_idx++, custom_config_buf) != 0) {
+            if (stage_optional_host_cfg(val, ctx->staging_root, staging_ra, staged_idx++, custom_config_buf) != 0) {
                 fprintf(stderr, "launch: failed staging config %s\n", val);
                 return 1;
             }
@@ -898,7 +936,7 @@ static int run_pid1_supervisor(const SupervisorCtx *ctx) {
             char *sp = NULL;
             for (char *tok = strtok_r(copy, "|", &sp); tok; tok = strtok_r(NULL, "|", &sp)) {
                 char mapped[PATH_MAX];
-                if (stage_optional_host_cfg(tok, staging_ra, staged_idx++, mapped) != 0) {
+                if (stage_optional_host_cfg(tok, ctx->staging_root, staging_ra, staged_idx++, mapped) != 0) {
                     fprintf(stderr, "launch: failed staging appendconfig %s\n", tok);
                     free(copy);
                     return 1;
@@ -926,6 +964,20 @@ static int run_pid1_supervisor(const SupervisorCtx *ctx) {
     prepare_save_dir();
     (void)mkdir_p("/tmp/retroarch-cache/mesa", 0755);
 
+    bool drop_to_unpriv_uid = (!ctx->userns_mode && geteuid() == 0);
+    uid_t target_uid = UNPRIV_FALLBACK_UID;
+    gid_t target_gid = UNPRIV_FALLBACK_GID;
+    if (drop_to_unpriv_uid) {
+        struct stat save_st;
+        if (stat(CONTAINER_SAVE_DIR, &save_st) == 0 && save_st.st_uid != 0) {
+            target_uid = save_st.st_uid;
+            target_gid = save_st.st_gid != 0 ? save_st.st_gid : UNPRIV_FALLBACK_GID;
+        }
+        chown_tree_if_root(CONTAINER_SAVE_DIR, target_uid, target_gid);
+        chown_tree_if_root(CONTAINER_RA_RUN_DIR, target_uid, target_gid);
+        chown_tree_if_root("/tmp/retroarch-cache", target_uid, target_gid);
+    }
+
     int pending = signal_monitor_wait(ctx->signals, 0);
     if (pending == SIGTERM || pending == SIGINT) {
         return 128 + pending;
@@ -940,7 +992,10 @@ static int run_pid1_supervisor(const SupervisorCtx *ctx) {
         signal_monitor_close(ctx->signals);
         (void)setpgid(0, 0);
         (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
-        drop_child_caps(ctx->userns_mode);
+        if (drop_child_privileges(drop_to_unpriv_uid, target_uid, target_gid) != 0) {
+            fprintf(stderr, "launch: drop_child_privileges failed: %s\n", strerror(errno));
+            _exit(126);
+        }
         if (chdir(CONTAINER_SAVE_DIR) != 0) _exit(127);
 
         char content_entry[PATH_MAX];
@@ -985,6 +1040,7 @@ static int run_pid1_supervisor(const SupervisorCtx *ctx) {
         envp[ec++] = "GBM_BACKENDS_PATH=" CONTAINER_RUNTIME_1 "/lib/gbm";
         envp[ec++] = "ALSA_CONFIG_DIR=" CONTAINER_RUNTIME_1 "/share/alsa";
         envp[ec++] = "ALSA_CONFIG_PATH=" CONTAINER_RUNTIME_1 "/share/alsa/alsa.conf";
+        envp[ec++] = "ALSA_PLUGIN_DIR=" CONTAINER_RUNTIME_1 "/lib/alsa-lib";
         envp[ec++] = "PIPEWIRE_RUNTIME_DIR=/run/pipewire";
         envp[ec++] = "PIPEWIRE_CONFIG_DIR=" CONTAINER_RUNTIME_1 "/share/pipewire";
         envp[ec++] = "PIPEWIRE_MODULE_DIR=" CONTAINER_RUNTIME_1 "/lib/pipewire-0.3";

@@ -15,10 +15,47 @@ struct retro_system_info {
 
 typedef void (*retro_get_system_info_fn)(struct retro_system_info *info);
 typedef unsigned (*retro_api_version_fn)(void);
+typedef int (*snd_pcm_open_fn)(void **pcm, const char *name, int stream, int mode);
+typedef int (*snd_pcm_close_fn)(void *pcm);
+typedef const char *(*snd_strerror_fn)(int errnum);
+
+static int probe_alsa_pcm(const char *pcm_name) {
+    void *handle = dlopen("libasound.so.2", RTLD_NOW | RTLD_GLOBAL);
+    if (!handle) {
+        fprintf(stderr, "dlopen(libasound.so.2) failed: %s\n", dlerror());
+        return 1;
+    }
+    snd_pcm_open_fn open_fn = (snd_pcm_open_fn)dlsym(handle, "snd_pcm_open");
+    snd_pcm_close_fn close_fn = (snd_pcm_close_fn)dlsym(handle, "snd_pcm_close");
+    snd_strerror_fn err_fn = (snd_strerror_fn)dlsym(handle, "snd_strerror");
+    if (!open_fn || !close_fn || !err_fn) {
+        fprintf(stderr, "missing ALSA symbols: %s\n", dlerror());
+        dlclose(handle);
+        return 1;
+    }
+    void *pcm = NULL;
+    int rc = open_fn(&pcm, pcm_name, 0 /* SND_PCM_STREAM_PLAYBACK */, 0);
+    if (rc < 0) {
+        fprintf(stderr, "snd_pcm_open(%s) failed: %s (%d)\n", pcm_name, err_fn(rc), rc);
+        dlclose(handle);
+        return 1;
+    }
+    int crc = close_fn(pcm);
+    dlclose(handle);
+    if (crc < 0) {
+        fprintf(stderr, "snd_pcm_close(%s) failed: %d\n", pcm_name, crc);
+        return 1;
+    }
+    printf("alsa_pcm_open_ok=%s\n", pcm_name);
+    return 0;
+}
 
 int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "--alsa-open") == 0) {
+        return probe_alsa_pcm(argv[2]);
+    }
     if (argc != 2) {
-        fprintf(stderr, "usage: %s <libretro_core.so>\n", argv[0]);
+        fprintf(stderr, "usage: %s <libretro_core.so> | --alsa-open <pcm_name>\n", argv[0]);
         return 2;
     }
 
