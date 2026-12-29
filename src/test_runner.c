@@ -170,7 +170,7 @@ static void test_input_cfg(void) {
     assert(write_retroarch_input_cfg(GIZLET_DEFAULT_INPUT_SH, out1, "/run/content", err, sizeof(err)) == 0);
     char l1[512], a1[512];
     fmt_check(l1, sizeof(l1), out1, "/launch.cfg");
-    fmt_check(a1, sizeof(a1), out1, "/autoconfig/r36s_Gamepad.cfg");
+    fmt_check(a1, sizeof(a1), out1, "/autoconfig/Microsoft X-Box 360 pad.cfg");
     assert_line(l1, "rgui_browser_directory = \"/run/content\"");
     assert_line(l1, "menu_swap_ok_cancel_buttons = \"false\"");
     assert_line(l1, "input_analog_deadzone = \"0.18\"");
@@ -200,17 +200,20 @@ static void test_input_cfg(void) {
     assert_line(l1, "input_movie_record_toggle = \"nul\"");
     assert_line(l1, "input_netplay_game_watch = \"nul\"");
 
-    /* Gamepad: R2 = swap screen (btn 7), L2 = pause menu (btn 6), R3 = stylus click (btn 12), Fn (10) never bound. */
+    /* Gamepad: R2 = swap screen (+5), L2 = pause menu (+2), R3 = stylus click (btn 10), Fn (guide/8) never bound. */
     assert_line(a1, "input_b_btn = \"0\"");
     assert_line(a1, "input_a_btn = \"1\"");
-    assert_line(a1, "input_r2_btn = \"7\"");
-    assert_line(a1, "input_r3_btn = \"12\"");
-    assert_line(a1, "input_r_x_plus_axis = \"+2\"");
-    assert_line(a1, "input_r_y_plus_axis = \"+3\"");
-    assert_line(a1, "input_menu_toggle_btn = \"6\"");
-    assert_absent_prefix(a1, "input_l2_btn");
+    assert_line(a1, "input_device = \"Microsoft X-Box 360 pad\"");
+    assert_line(a1, "input_y_btn = \"2\"");
+    assert_line(a1, "input_x_btn = \"3\"");
+    assert_line(a1, "input_r2_axis = \"+5\"");
+    assert_line(a1, "input_r3_btn = \"10\"");
+    assert_line(a1, "input_r_x_plus_axis = \"+3\"");
+    assert_line(a1, "input_r_y_plus_axis = \"+4\"");
+    assert_line(a1, "input_menu_toggle_axis = \"+2\"");
+    assert_absent_prefix(a1, "input_l2_");
     assert_absent_prefix(a1, "input_enable_hotkey_btn");
-    assert_absent_substr(a1, "\"10\"");
+    assert_absent_substr(a1, "\"8\"");
 
     /* Swapped A/B flips menu_swap_ok_cancel_buttons without double-swapping autoconfig, and guide is ignored. */
     const char *swapped_sh =
@@ -234,14 +237,14 @@ static void test_input_cfg(void) {
     assert(write_retroarch_input_cfg(swapped_sh, out2, "/run/content", err, sizeof(err)) == 0);
     char l2[512], a2[512];
     fmt_check(l2, sizeof(l2), out2, "/launch.cfg");
-    fmt_check(a2, sizeof(a2), out2, "/autoconfig/r36s_Gamepad.cfg");
+    fmt_check(a2, sizeof(a2), out2, "/autoconfig/Microsoft X-Box 360 pad.cfg");
     assert_line(l2, "menu_swap_ok_cancel_buttons = \"true\"");
     assert_line(l2, "input_menu_toggle = \"escape\"");
     assert_line(a2, "input_b_btn = \"0\"");
     assert_line(a2, "input_a_btn = \"1\"");
-    assert_line(a2, "input_menu_toggle_btn = \"6\"");
+    assert_line(a2, "input_menu_toggle_axis = \"+2\"");
     assert_absent_prefix(a2, "input_select_btn");
-    assert_absent_substr(a2, "\"10\"");
+    assert_absent_substr(a2, "\"8\"");
 
     /* Unbound L2 omits input_menu_toggle_btn cleanly. */
     const char *no_l2_sh =
@@ -253,9 +256,9 @@ static void test_input_cfg(void) {
     assert(write_retroarch_input_cfg(no_l2_sh, out3, "/run/content", err, sizeof(err)) == 0);
     char l3[512], a3[512];
     fmt_check(l3, sizeof(l3), out3, "/launch.cfg");
-    fmt_check(a3, sizeof(a3), out3, "/autoconfig/r36s_Gamepad.cfg");
+    fmt_check(a3, sizeof(a3), out3, "/autoconfig/Microsoft X-Box 360 pad.cfg");
     assert_line(l3, "input_menu_toggle = \"nul\"");
-    assert_absent_prefix(a3, "input_menu_toggle_btn");
+    assert_absent_prefix(a3, "input_menu_toggle_");
 
     /* Validation errors must reject cleanly. */
     assert(write_retroarch_input_cfg("GIZLET_INPUT_VERSION=2\n", out3, "/run/content", err, sizeof(err)) != 0);
