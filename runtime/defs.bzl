@@ -178,6 +178,8 @@ def _nds_runtime_impl(ctx):
     }
     for deb in ctx.files.runtime_debs:
         inputs[deb] = "debs/" + deb.basename
+    for asset in ctx.files.rgui_fonts:
+        inputs[asset] = "assets/" + asset.basename
     krun_action(
         ctx,
         root_disk = ctx.file.root,
@@ -196,6 +198,7 @@ nds_runtime = rule(
     implementation = _nds_runtime_impl,
     attrs = KRUN_ATTRS | {
         "runtime_debs": attr.label(mandatory = True, allow_files = [".deb"]),
+        "rgui_fonts": attr.label(mandatory = True, allow_files = True),
         "retroarch": attr.label(mandatory = True, allow_single_file = True),
         "melonds": attr.label(mandatory = True, allow_single_file = True),
         "launcher": attr.label(mandatory = True, allow_single_file = True),

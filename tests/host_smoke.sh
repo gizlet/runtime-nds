@@ -50,8 +50,11 @@ source_tar="$dist/sources/io.gizlet.runtime-nds-$version-source.tar"
 [ -s "$notice_file" ] || fail "missing NOTICE.md"
 [ -s "$source_tar" ] || fail "missing -source.tar"
 grep -Fq 'libretro-melonds' "$notice_file" || fail "NOTICE.md missing libretro-melonds"
+grep -Fq 'retroarch-assets' "$notice_file" || fail "NOTICE.md missing retroarch-assets"
 tar -tf "$source_tar" | grep -Eq '^sources/melonds-[0-9a-f]+\.tar\.gz$' || fail "-source.tar missing melonds tarball"
 tar -tf "$source_tar" | grep -Eq '^sources/retroarch_.*\.orig\.tar\.xz$' || fail "-source.tar missing retroarch orig tarball"
+tar -tf "$source_tar" | grep -Fxq 'assets/retroarch-assets-v1.22.0/rgui/font/bitmap10x10_chn.bin' || fail "-source.tar missing RGUI font assets"
+tar -tf "$source_tar" | grep -Fxq 'assets/retroarch-assets-v1.22.0/COPYING' || fail "-source.tar missing retroarch-assets COPYING"
 
 # Build Runtime 1 fixture from Bazel's fetched @forky_test debs.
 output_base=$(bazel info output_base)

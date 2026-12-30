@@ -1,6 +1,6 @@
 id = "io.gizlet.runtime-nds"
 name = "Nintendo DS Runtime (melonDS)"
-version = "0.1.1"
+version = "0.1.2"
 kind = "runtime"
 description = "Shared RetroArch 1.22.2 + melonDS Nintendo DS runtime with ARM64 JIT, dual-screen layout switching, and right-stick stylus simulation for Gizlet OS."
 color = "#2D5A7B"
