@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Collects SHA-256 verified corresponding Debian & upstream sources and packaging files into *-source.tar.
+"""Collects SHA-256 verified corresponding Debian, upstream, and RGUI font sources and packaging files into *-source.tar.
 
-Usage: sources.py SOURCES_LOCK VERSION OUTPUT_TAR
+Usage: sources.py SOURCES_LOCK RGUI_FONTS_LOCK VERSION OUTPUT_TAR
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -67,18 +67,21 @@ def should_include_packaging(rel: Path) -> bool:
 
 
 def main() -> None:
-    if len(sys.argv) != 4:
-        sys.exit(f"usage: {sys.argv[0]} SOURCES_LOCK VERSION OUTPUT_TAR")
+    if len(sys.argv) != 5:
+        sys.exit(f"usage: {sys.argv[0]} SOURCES_LOCK RGUI_FONTS_LOCK VERSION OUTPUT_TAR")
 
     lock_path = Path(sys.argv[1])
-    version = sys.argv[2]
-    output_tar = Path(sys.argv[3])
+    rgui_fonts_path = Path(sys.argv[2])
+    version = sys.argv[3]
+    output_tar = Path(sys.argv[4])
     project = Path(__file__).resolve().parent.parent
     cache_dir = project / ".cache" / "sources"
 
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    rgui_fonts = json.loads(rgui_fonts_path.read_text(encoding="utf-8"))
     snapshot = lock["snapshot"]
     tasks = []
+    asset_tasks = []
     sources_list_lines = []
     for src in lock["sources"]:
         sources_list_lines.append(f"{src['name']}={src['version']}\n")
@@ -90,9 +93,24 @@ def main() -> None:
         sources_list_lines.append(f"{up['name']}={up['version']} ({up['commit']})\n")
         tasks.append((up["url"], up["sha256"], cache_dir / up["filename"]))
 
+    asset_prefix = f"assets/{rgui_fonts['name']}-{rgui_fonts['version']}"
+    sources_list_lines.append(f"assets:{rgui_fonts['name']}={rgui_fonts['version']} ({rgui_fonts['commit']})\n")
+    for item in rgui_fonts["files"]:
+        asset_tasks.append((
+            rgui_fonts["base_url"] + item["path"],
+            item["sha256"],
+            cache_dir / "rgui-fonts" / item["filename"],
+            f"{asset_prefix}/{item['path']}",
+        ))
+
     with ThreadPoolExecutor(max_workers=4) as pool:
         fetched = [pool.submit(fetch_verified, url, sha, dest) for url, sha, dest in tasks]
+        asset_futs = [
+            (arcname, pool.submit(fetch_verified, url, sha, dest))
+            for url, sha, dest, arcname in asset_tasks
+        ]
         downloaded_paths = sorted(t.result() for t in fetched)
+        downloaded_assets = sorted((arcname, t.result()) for arcname, t in asset_futs)
 
     sources_list_path = cache_dir / "sources.list"
     sources_list_path.write_text("".join(sorted(sources_list_lines)), encoding="utf-8")
@@ -102,6 +120,8 @@ def main() -> None:
         archive.add(sources_list_path, arcname="sources.list")
         for path in downloaded_paths:
             archive.add(path, arcname=f"sources/{path.name}")
+        for arcname, path in downloaded_assets:
+            archive.add(path, arcname=arcname)
         for path in sorted(project.rglob("*")):
             if path.is_symlink() or not path.is_file():
                 continue
