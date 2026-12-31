@@ -46,7 +46,7 @@ Controller mappings come from `gizlet input resolve --sh` (with built-in R36S de
 
 ## What `runtime.sqfs` Contains
 
-- **RetroArch `1.22.2+dfsg-3`**: built from pinned Debian `forky` source (`20261208T000000Z`) with KMSDRM, EGL, GLES3, udev, ALSA, FreeType, and zlib, without X11/Wayland/Qt/SDL/FFmpeg/Vulkan/PulseAudio/networking.
+- **RetroArch `1.22.2+dfsg-3`**: built from pinned Debian `forky` source (`20261208T000000Z`) with KMSDRM, EGL, GLES3, udev, ALSA, FreeType, zlib, and LAN-only Netplay / local UDP command interface (`READ_CORE_RAM`), without X11/Wayland/Qt/SDL/FFmpeg/Vulkan/PulseAudio/TLS.
 - **`melonds_libretro.so`**: built from pinned upstream `libretro/melonDS` commit `4081e8358e66f1ea11879560be6b813dfeaab75a` with ARM64 JIT (`JIT_ARCH=aarch64`), threaded software renderer (`HAVE_THREADS=1`, `HAVE_OPENGL=0` for low overhead and high stability on Mali-G31), and FreeBIOS support.
 - **Gizlet defaults**: `/usr/share/gizlet-nds/defaults.cfg`, `/usr/share/gizlet-nds/gizlet.cfg`, `/usr/share/gizlet-nds/melonDS.opt`, plus `melonds_libretro.info` from `libretro-core-info`.
 - **No duplicate system libraries**: glibc, `ld-linux-aarch64.so.1`, `libstdc++`, `libgcc_s`, Mesa/EGL/GLES/GBM/DRM/LLVM, ALSA, PipeWire, SDL2, `libudev`, zlib, zstd, FLAC, FreeType, `libpng16`, and `gconv` are reused from Runtime 1 and enforced absent at build and test time.
